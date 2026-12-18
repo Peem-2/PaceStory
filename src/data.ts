@@ -3,6 +3,11 @@ import JSZip from 'jszip';
 
 export type Activity = { date: string; startHour: number | null; sport: string; name: string; distanceKm: number; movingSeconds: number; elevationM: number };
 export type Sport = { sport: string; count: number; distanceKm: number; movingSeconds: number; elevationM: number; longest: Activity | null };
+export const normalizeActivity = (activity: Activity): Activity => ({
+  ...activity,
+  // Swim distances supplied in metres must be converted to kilometres.
+  distanceKm: /^swim$/i.test(activity.sport.trim()) ? activity.distanceKm / 1000 : activity.distanceKm,
+});
 export type Identity = { title: string; titleLines: [string, string, string]; descriptionLines: [string, string]; reasonLines: [string, string] };
 export type Stats = { activities: Activity[]; sports: Sport[]; topSports: Sport[]; activeDays: Set<string>; activeByMonth: number[]; hoursByMonth: number[]; monthlyDistance: number[]; longestWeeks: number; streakFrom: string; streakTo: string; activeWeeks: number; peakMonth: number; favoriteTime: number; activitiesByTimeBlock: number[]; activitiesByHour: number[]; hasStartTime: boolean; peaks: Activity[]; totalDistance: number; totalSeconds: number; totalElevation: number; identity: Identity; favoriteSport: Sport | null };
 const n = (value: unknown): number => { const clean=String(value??'').trim().replaceAll(' ', ''); if (!clean) return 0; const str = clean.includes(',') && !clean.includes('.') ? clean.replace(',', '.') : clean.replaceAll(',', ''); const v=Number(str); return Number.isFinite(v) && v>0?v:0; };
@@ -40,9 +45,12 @@ export function parseCSV(contents:string): {activities:Activity[]; warnings:stri
   if(!dt.date.startsWith('2026-'))continue;
   const sport=pick(row,['Activity Type','Sport Type','Type'])||'Other';
   // Strava's first "Distance" column is typically km, the duplicated "Distance.1" is often metres.
-  // Prefer explicit raw distance in metres when supplied; otherwise use displayed distance in km.
+  // Prefer explicit raw distance in metres; swim's primary Distance field may also be metres.
   const rawMeters=pick(row,['Distance.1','Distance (m)','Distance (meters)','Distance in meters']);
-  const distanceKm=rawMeters?n(rawMeters)/1000:n(pick(row,['Distance (km)','Distance','Distance (mi)']))*(Object.keys(row).some(k=>/^Distance \(mi\)$/i.test(k))?1.609344:1);
+  const distanceValue=n(pick(row,['Distance (km)','Distance','Distance (mi)']));
+  const isMiles=Object.keys(row).some(k=>/^Distance \(mi\)$/i.test(k));
+  // Strava exports can expose swim distance in metres in the primary Distance column.
+  const distanceKm=rawMeters?n(rawMeters)/1000:distanceValue*(isMiles?1.609344:/^swim$/i.test(sport.trim())?0.001:1);
   const movingSeconds=n(pick(row,['Moving Time','Moving Time (s)','Moving Time (seconds)']));
   const elevationM=n(pick(row,['Elevation Gain','Total Elevation Gain','Elevation Gain (m)']));
   activities.push({date:dt.date,startHour:dt.hour,sport:sport.trim(),name:pick(row,['Activity Name','Name'])||sport,distanceKm,movingSeconds,elevationM});
@@ -57,7 +65,7 @@ export async function readArchive(file:File){
  if(!entry)throw new Error('No activities.csv was found in this ZIP archive.');
  const result=parseCSV(await entry.async('string'));
  return result;
-}
+  }
 const weekStart=(iso:string):string=>{const d=new Date(`${iso}T12:00:00Z`);const day=d.getUTCDay();d.setUTCDate(d.getUTCDate()-(day+6)%7);return d.toISOString().slice(0,10);};
 const addDays=(iso:string,days:number):string=>{const d=new Date(`${iso}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
 const fmtDate=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
