@@ -43,7 +43,12 @@ export function parseCSV(contents:string): {activities:Activity[]; warnings:stri
   const dt=dateInfo(pick(row,['Activity Date','Activity Start Date','Start Date','Date']));
   if(!dt){skipped++;continue;}
   if(!dt.date.startsWith('2026-'))continue;
-  const sport=pick(row,['Activity Type','Sport Type','Type'])||'Other';
+  const rawSport = pick(row, ['Activity Type', 'Sport Type', 'Type']) || 'Other';
+  const sport = /^virtual\s*ride$/i.test(rawSport.trim())
+    ? 'Ride'
+    : /^virtual\s*run$/i.test(rawSport.trim())
+    ? 'Run'
+    : rawSport.trim();
   // Strava's first "Distance" column is typically km, the duplicated "Distance.1" is often metres.
   // Prefer explicit raw distance in metres; swim's primary Distance field may also be metres.
   const rawMeters=pick(row,['Distance.1','Distance (m)','Distance (meters)','Distance in meters']);
