@@ -11,6 +11,7 @@ import trekkingIcon from '../icon/trekking.png';
 import walkingIcon from '../icon/walking.png';
 import weightliftingIcon from '../icon/weightlifting.png';
 import yogaIcon from '../icon/yoga.png';
+import Spark from './Spark';
 
 export const SLIDE_NAMES=['Introduction','Your Year in Numbers','The Year, Thread by Thread','Active Days','Hours in Motion','Consistency','Favorite Time','Highest Peaks','Achievements','Athlete Identity','Your Summary'];
 const smallDate=(s:string)=>new Date(`${s}T12:00:00Z`).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
