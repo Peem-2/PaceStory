@@ -12,53 +12,237 @@ export type Identity = { title: string; titleLines: [string, string, string]; de
 export type Stats = { activities: Activity[]; sports: Sport[]; topSports: Sport[]; activeDays: Set<string>; activeByMonth: number[]; hoursByMonth: number[]; monthlyDistance: number[]; longestWeeks: number; streakFrom: string; streakTo: string; activeWeeks: number; peakMonth: number; favoriteTime: number; activitiesByTimeBlock: number[]; activitiesByHour: number[]; hasStartTime: boolean; peaks: Activity[]; totalDistance: number; totalSeconds: number; totalElevation: number; identity: Identity; favoriteSport: Sport | null };
 const n = (value: unknown): number => { const clean=String(value??'').trim().replaceAll(' ', ''); if (!clean) return 0; const str = clean.includes(',') && !clean.includes('.') ? clean.replace(',', '.') : clean.replaceAll(',', ''); const v=Number(str); return Number.isFinite(v) && v>0?v:0; };
 const pick=(row:Record<string,string>, keys:string[]):string => {const present=Object.keys(row);for(const key of keys){const match=present.find(k=>k.trim().toLowerCase()===key.toLowerCase());if(match && row[match]!=null && row[match]!=='')return row[match];}return '';};
-function dateInfo(raw:string):{date:string;hour:number|null}|null {
-  const s=raw.trim(); let y:number,m:number,d:number,h=0;
-  const hasExplicitTimezone=/(?:Z|[+-]\d{2}(?::?\d{2})?|GMT|UTC)\s*$/i.test(s);
-  // Strava exports UTC timestamps; translate their time to the device's local hour.
-  const iso=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?/);
-  if(iso){
-    y=+iso[1];m=+iso[2];d=+iso[3];h=+(iso[4]??0);
-    if(iso[4]){
-      if(hasExplicitTimezone){
-        const localTime=new Date(s);if(Number.isNaN(localTime.getTime()))return null;h=localTime.getHours();
-      }else{
-        const milliseconds=Number((iso[7]??'').slice(0,3).padEnd(3,'0'));
-        h=new Date(Date.UTC(y,m-1,d,+iso[4],+(iso[5]??0),+(iso[6]??0),milliseconds)).getHours();
+const normalizeSport = (raw: string): string => {
+  const value = raw.trim();
+  const key = value.toLowerCase().replace(/\s+/g, ' ');
+  const aliases: Record<string, string> = {
+    // Foot sports
+    'วิ่ง': 'Run',
+    'วิ่งเทรล': 'Trail Run',
+    'เดิน': 'Walk',
+    'เดินป่า': 'Hike',
+    'วีลแชร์': 'Wheelchair',
+    // Cycling
+    'ปั่นจักรยาน': 'Ride',
+    'ปั่นจักรยาน (หรือ virtual ride)': 'Ride',
+    'virtual ride': 'Ride',
+    'ปั่นจักรยานเสือภูเขา': 'Mountain Bike Ride',
+    'ปั่นแบบกราเวล': 'Gravel Ride',
+    'ปั่นจักรยานไฟฟ้า': 'E-Bike Ride',
+    'ปั่นจักรยานเสือภูเขาไฟฟ้า': 'E-Mountain Bike Ride',
+    'เวโลโมบิล': 'Velomobile',
+    'จักรยานที่ขับเคลื่อนด้วยแขนแทนขา': 'Handcycle',
+    // Water sports
+    'ว่ายน้ำ': 'Swim',
+    'พายเรือ': 'Rowing',
+    'แคนู': 'Canoe',
+    'คายัค': 'Kayak',
+    'ไคท์เซิร์ฟ': 'Kitesurf',
+    'เล่นบอร์ดยืนพาย': 'Stand Up Paddling',
+    'โต้คลื่น': 'Surf',
+    'วินด์เซิร์ฟ': 'Windsurf',
+    'sail': 'Sailing',
+    // Winter sports
+    'สกีอัลไพน์': 'Alpine Ski',
+    'สกีแบ็กคันทรี': 'Backcountry Ski',
+    'สกีนอร์ดิก': 'Nordic Ski',
+    'สเก็ตนอร์ดิกสกี': 'Skate Nordic Ski',
+    'สกีสไตล์นอร์ดิกคลาสสิก': 'Classic Nordic Ski',
+    'สโนว์บอร์ด': 'Snowboard',
+    'เดินป่าหิมะ': 'Snowshoe',
+    'สเก็ตน้ำแข็ง': 'Ice Skate',
+    // Strength and fitness
+    'เวทเทรนนิ่ง': 'Weight Training',
+    'ครอสฟิต': 'CrossFit',
+    'hybrid racing': 'Hybrid Racing',
+    'hiit': 'HIIT',
+    'กายภาพบำบัด': 'Physical Therapy',
+    'การออกกำลังกาย': 'Workout',
+    // Other sports
+    'กอล์ฟ': 'Golf',
+    'อินไลน์สเก็ต': 'Inline Skate',
+    'สเก็ตบอร์ด': 'Skateboarding',
+    'โรลเลอร์สกี': 'Roller Ski',
+    'ปีนผา': 'Rock Climb',
+    'เต้นรำ': 'Dance',
+    'คริกเก็ต': 'Cricket',
+    'ปาเดล': 'Padel',
+    'วอลเลย์บอล': 'Volleyball',
+    'บาสเกตบอล': 'Basketball',
+    'เทนนิส': 'Tennis',
+    'พิคเคิลบอล': 'Pickleball',
+    'แบดมินตัน': 'Badminton',
+    'ปิงปอง': 'Table Tennis',
+    'สควอช': 'Squash',
+    'แร็กเก็ตบอล': 'Racquetball',
+    'ฟุตบอล': 'Football',
+    'โยคะ': 'Yoga',
+    'พิลาทิส': 'Pilates',
+    'เครื่องเดินวงรี': 'Elliptical',
+    'เครื่องเดินบันได': 'Stair Stepper',
+    // English virtual activities
+    'virtual run': 'Run',
+  };
+  return aliases[key] || value;
+};
+function dateInfo(raw: string): { date: string; hour: number | null } | null {
+  const s = raw.trim();
+  let y: number, m: number, d: number, h = 0;
+  const thaiMonths: Record<string, number> = {
+    'มค': 1, 'มกราคม': 1,
+    'กพ': 2, 'กุมภาพันธ์': 2,
+    'มีค': 3, 'มีนาคม': 3,
+    'เมย': 4, 'เมษายน': 4,
+    'พค': 5, 'พฤษภาคม': 5,
+    'มิย': 6, 'มิถุนายน': 6,
+    'กค': 7, 'กรกฎาคม': 7,
+    'สค': 8, 'สิงหาคม': 8,
+    'กย': 9, 'กันยายน': 9,
+    'ตค': 10, 'ตุลาคม': 10,
+    'พย': 11, 'พฤศจิกายน': 11,
+    'ธค': 12, 'ธันวาคม': 12,
+  };
+  // Thai dates, e.g. 15 ก.พ. 2026 10:08:11
+  const thai = s.match(
+    /^(\d{1,2})\s+([ก-๙.]+)\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+  );
+  if (thai) {
+    d = Number(thai[1]);
+    const monthKey = thai[2].replaceAll('.', '');
+    m = thaiMonths[monthKey];
+    y = Number(thai[3]);
+    h = Number(thai[4] ?? 0);
+    // Support Buddhist Era years as well.
+    if (y >= 2400) y -= 543;
+    if (!m || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    return {
+      date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+      hour: thai[4] !== undefined ? h : null,
+    };
+  }
+  // Standard English / ISO dates
+  const hasExplicitTimezone =
+    /(?:Z|[+-]\d{2}(?::?\d{2})?|GMT|UTC)\s*$/i.test(s);
+  const iso = s.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?/
+  );
+  if (iso) {
+    y = +iso[1];
+    m = +iso[2];
+    d = +iso[3];
+    h = +(iso[4] ?? 0);
+    if (iso[4]) {
+      if (hasExplicitTimezone) {
+        const localTime = new Date(s);
+        if (Number.isNaN(localTime.getTime())) return null;
+        h = localTime.getHours();
+      } else {
+        const milliseconds = Number((iso[7] ?? '').slice(0, 3).padEnd(3, '0'));
+        h = new Date(
+          Date.UTC(y, m - 1, d, +iso[4], +(iso[5] ?? 0), +(iso[6] ?? 0), milliseconds)
+        ).getHours();
       }
     }
-  }else{
-    const parsed=new Date(s);if(Number.isNaN(parsed.getTime()))return null;y=parsed.getFullYear();m=parsed.getMonth()+1;d=parsed.getDate();h=parsed.getHours();
-    if(s.includes(':')&&!hasExplicitTimezone)h=new Date(Date.UTC(y,m-1,d,h,parsed.getMinutes(),parsed.getSeconds(),parsed.getMilliseconds())).getHours();
+  } else {
+    const parsed = new Date(s);
+    if (Number.isNaN(parsed.getTime())) return null;
+    y = parsed.getFullYear();
+    m = parsed.getMonth() + 1;
+    d = parsed.getDate();
+    h = parsed.getHours();
+    if (s.includes(':') && !hasExplicitTimezone) {
+      h = new Date(
+        Date.UTC(y, m - 1, d, h, parsed.getMinutes(), parsed.getSeconds(), parsed.getMilliseconds())
+      ).getHours();
+    }
   }
-  if(m<1||m>12||d<1||d>31||h<0||h>23)return null;
-  return {date:`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`,hour: s.includes(':')?h:null};
+  if (m < 1 || m > 12 || d < 1 || d > 31 || h < 0 || h > 23) return null;
+  return {
+    date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+    hour: s.includes(':') ? h : null,
+  };
 }
 export function parseCSV(contents:string): {activities:Activity[]; warnings:string[]} {
  const parsed=Papa.parse<Record<string,string>>(contents.replace(/^\uFEFF/,''),{header:true,skipEmptyLines:'greedy'});
  const fields=parsed.meta.fields??[];
- if(!fields.some(f=>/activity date|start date|^date$/i.test(f)))throw new Error('Cannot identify the activity-date column. Try an English Strava activities.csv export.');
- let skipped=0; const activities:Activity[]=[];
- for(const row of parsed.data){
-  const dt=dateInfo(pick(row,['Activity Date','Activity Start Date','Start Date','Date']));
+const thaiExport = fields.some(f =>
+  ['วันที่ทำกิจกรรม', 'ประเภทกิจกรรม'].includes(f.trim())
+);
+if (!fields.some(f =>
+  /activity date|start date|^date$/i.test(f) ||
+  f.trim() === 'วันที่ทำกิจกรรม'
+)) {
+  throw new Error('Cannot identify the activity-date column. Please use a Strava activities.csv export.');
+}
+let skipped = 0;
+const activities: Activity[] = [];
+for (const row of parsed.data) {
+  const dt = dateInfo(pick(row, [
+    'Activity Date',
+    'Activity Start Date',
+    'Start Date',
+    'Date',
+    'วันที่ทำกิจกรรม',
+  ]));
   if(!dt){skipped++;continue;}
   if(!dt.date.startsWith('2026-'))continue;
-  const rawSport = pick(row, ['Activity Type', 'Sport Type', 'Type']) || 'Other';
-  const sport = /^virtual\s*ride$/i.test(rawSport.trim())
-    ? 'Ride'
-    : /^virtual\s*run$/i.test(rawSport.trim())
-    ? 'Run'
-    : rawSport.trim();
-  // Strava's first "Distance" column is typically km, the duplicated "Distance.1" is often metres.
-  // Prefer explicit raw distance in metres; swim's primary Distance field may also be metres.
-  const rawMeters=pick(row,['Distance.1','Distance (m)','Distance (meters)','Distance in meters']);
-  const distanceValue=n(pick(row,['Distance (km)','Distance','Distance (mi)']));
-  const isMiles=Object.keys(row).some(k=>/^Distance \(mi\)$/i.test(k));
-  // Strava exports can expose swim distance in metres in the primary Distance column.
-  const distanceKm=rawMeters?n(rawMeters)/1000:distanceValue*(isMiles?1.609344:/^swim$/i.test(sport.trim())?0.001:1);
-  const movingSeconds=n(pick(row,['Moving Time','Moving Time (s)','Moving Time (seconds)']));
-  const elevationM=n(pick(row,['Elevation Gain','Total Elevation Gain','Elevation Gain (m)']));
-  activities.push({date:dt.date,startHour:dt.hour,sport:sport.trim(),name:pick(row,['Activity Name','Name'])||sport,distanceKm,movingSeconds,elevationM});
+const rawSport = pick(row, [
+  'Activity Type',
+  'Sport Type',
+  'Type',
+  'ประเภทกิจกรรม',
+]);
+const sport = normalizeSport(rawSport || 'Other');
+// English exports may provide distance in km or miles.
+// Thai exports use metres in the primary distance column.
+const rawMeters = pick(row, [
+  'Distance.1',
+  'Distance (m)',
+  'Distance (meters)',
+  'Distance in meters',
+  'ระยะทาง.1',
+  'ระยะทาง (ม.)',
+  'ระยะทาง (เมตร)',
+]);
+const distanceValue = n(pick(row, [
+  'Distance (km)',
+  'Distance',
+  'Distance (mi)',
+  'ระยะทาง',
+]));
+const isMiles = Object.keys(row).some(k =>
+  /^Distance \(mi\)$/i.test(k)
+);
+const distanceKm = rawMeters
+  ? n(rawMeters) / 1000
+  : thaiExport
+    ? distanceValue
+    : distanceValue * (
+        isMiles ? 1.609344 :
+        /^swim$/i.test(sport) ? 0.001 : 1
+      );
+const movingSeconds = n(pick(row, [
+  'Moving Time',
+  'Moving Time (s)',
+  'Moving Time (seconds)',
+  'เวลาเคลื่อนที่',
+  'เวลารวม',
+]));
+const elevationM = n(pick(row, [
+  'Elevation Gain',
+  'Total Elevation Gain',
+  'Elevation Gain (m)',
+  'ระดับความสูงสะสม',
+]));
+activities.push({
+  date: dt.date,
+  startHour: dt.hour,
+  sport,
+  name: pick(row, ['Activity Name', 'Name', 'ชื่อกิจกรรม']) || sport,
+  distanceKm,
+  movingSeconds,
+  elevationM,
+});
  }
  return {activities,warnings:[...(skipped?[`Skipped ${skipped} rows with unreadable dates.`]:[]),...(parsed.errors.length?[`CSV parser reported ${parsed.errors.length} format warnings.`]:[])]};
 }
