@@ -107,19 +107,38 @@ function dateInfo(raw: string): { date: string; hour: number | null } | null {
     /^(\d{1,2})\s+([ก-๙.]+)\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
   );
   if (thai) {
-    d = Number(thai[1]);
-    const monthKey = thai[2].replaceAll('.', '');
-    m = thaiMonths[monthKey];
-    y = Number(thai[3]);
-    h = Number(thai[4] ?? 0);
-    // Support Buddhist Era years as well.
-    if (y >= 2400) y -= 543;
-    if (!m || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  d = Number(thai[1]);
+  const monthKey = thai[2].replaceAll('.', '');
+  m = thaiMonths[monthKey];
+  y = Number(thai[3]);
+
+  if (y >= 2400) y -= 543;
+
+  if (!m || m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+  // Treat Strava's exported timestamp as GMT,
+  // then convert it to the device's local timezone.
+  if (thai[4] !== undefined) {
+    const utcDate = new Date(Date.UTC(
+      y,
+      m - 1,
+      d,
+      Number(thai[4]),
+      Number(thai[5] ?? 0),
+      Number(thai[6] ?? 0)
+    ));
+
     return {
-      date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
-      hour: thai[4] !== undefined ? h : null,
+      date: `${utcDate.getFullYear()}-${String(utcDate.getMonth() + 1).padStart(2, '0')}-${String(utcDate.getDate()).padStart(2, '0')}`,
+      hour: utcDate.getHours(),
     };
-  }
+}
+
+  return {
+    date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+    hour: null,
+  };
+ }
   // Standard English / ISO dates
   const hasExplicitTimezone =
     /(?:Z|[+-]\d{2}(?::?\d{2})?|GMT|UTC)\s*$/i.test(s);
